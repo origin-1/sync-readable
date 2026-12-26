@@ -1,10 +1,9 @@
 {
   "compilerOptions": {
     "exactOptionalPropertyTypes": true,
-    "forceConsistentCasingInFileNames": true,
-    "types": []
+    "types": [],
   },
   "include": [
-    "*.ts"
+    "*.ts",
   ]
 }
