@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * Entry point for the Gulp playground.
+ * Entry point for the gulp playground.
  */
 function main()
 { }

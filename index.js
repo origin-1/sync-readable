@@ -25,9 +25,15 @@ function createOnFulfilled(outStream)
 {
     return function (inStream)
     {
+        var errored             = false;
         var inReadableState     = inStream._readableState;
         var outReadableState    = outStream._readableState;
         var outWritableState    = outStream._writableState;
+        var destroyOutStream =
+        function ()
+        {
+            outStream.destroy();
+        };
         configureState(inReadableState, outReadableState);
         configureState(inReadableState, outWritableState);
         inStream.pipe(outStream);
@@ -36,8 +42,25 @@ function createOnFulfilled(outStream)
             'close',
             function ()
             {
-                if (!outWritableState.ended || !outReadableState.length && !outWritableState.length)
-                    outStream.destroy();
+                process.nextTick
+                (
+                    function ()
+                    {
+                        if (errored || !outWritableState.ended || outReadableState.endEmitted)
+                            destroyOutStream();
+                        else
+                        {
+                            outStream.once
+                            (
+                                'end',
+                                function ()
+                                {
+                                    process.nextTick(destroyOutStream);
+                                }
+                            );
+                        }
+                    }
+                );
             }
         );
         inStream.on
@@ -45,6 +68,7 @@ function createOnFulfilled(outStream)
             'error',
             function (error)
             {
+                errored = true;
                 outStream.emit('error', error);
             }
         );

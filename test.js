@@ -16,7 +16,7 @@ function assertDataList(actualDataList, expectedDataList)
 {
     var dataListLength = expectedDataList.length;
     assert.strictEqual(actualDataList.length, dataListLength);
-    for (var index = 0; index < dataListLength; ++index)
+    for (var index = 0; index < dataListLength; index++)
     {
         var actualData      = actualDataList[index];
         var expectedData    = expectedDataList[index];
@@ -55,6 +55,32 @@ function createDataStreamSync(dataList)
             }
         },
         1
+    );
+    return stream;
+}
+
+// A stream that emits a "close" event while it is still emitting "end", before the listener added
+// by `pipe` has ended the destination stream.
+// Streams created with stream-composer, like the one returned by `dest` in gulp 5, do the same.
+function createEarlyCloseDataStreamSync(dataList)
+{
+    var index = 0;
+    var read =
+    function ()
+    {
+        this.push(index < dataList.length ? dataList[index++] : null);
+    };
+    // `autoDestroy: false` keeps Node.js 14 or later from emitting a second "close" event.
+    var stream = new Readable({ autoDestroy: false, objectMode: true, read: read });
+    if (stream._read !== read)
+        stream._read = read;
+    stream.on
+    (
+        'end',
+        function ()
+        {
+            stream.emit('close');
+        }
     );
     return stream;
 }
@@ -133,7 +159,7 @@ function createMixedModeDataStreamSync(dataList)
         stream._transform = transform;
     // The option `readableObjectMode` is not supported in Node.js 0.10.
     stream._readableState.objectMode = true;
-    for (var index = 0; index < dataList.length; ++index)
+    for (var index = 0; index < dataList.length; index++)
         stream.write('*');
     stream.end();
     return stream;
@@ -295,6 +321,162 @@ describe
                             function ()
                             {
                                 readDataList(stream, expectedDataList, callback);
+                            }
+                        );
+                    }
+                );
+            }
+        );
+
+        it
+        (
+            'emits data from an input stream that closes while ending',
+            function (callback)
+            {
+                var expectedDataList = [42, 'foo', { bar: 'baz' }];
+                var inStream = createEarlyCloseDataStreamSync(expectedDataList);
+
+                var stream = syncReadable(createResolution)(inStream);
+
+                var ended       = false;
+                var finished    = false;
+                readDataList
+                (
+                    stream,
+                    expectedDataList,
+                    function ()
+                    {
+                        ended = true;
+                    }
+                );
+                stream.on
+                (
+                    'finish',
+                    function ()
+                    {
+                        finished = true;
+                    }
+                );
+                stream.on
+                (
+                    'close',
+                    function ()
+                    {
+                        assert(ended, 'closed before end');
+                        assert(finished, 'closed before finish');
+                        callback();
+                    }
+                );
+            }
+        );
+
+        it
+        (
+            'emits data from an input stream that closes while ending after it has closed',
+            function (callback)
+            {
+                var expectedDataList = [42, 'foo', { bar: 'baz' }];
+                var inStream = createEarlyCloseDataStreamSync(expectedDataList);
+
+                var stream = syncReadable(createResolution)(inStream);
+
+                inStream.on
+                (
+                    'close',
+                    function ()
+                    {
+                        setImmediate
+                        (
+                            function ()
+                            {
+                                readDataList(stream, expectedDataList, callback);
+                            }
+                        );
+                    }
+                );
+            }
+        );
+
+        it
+        (
+            'emits an end event when resumed after the input stream has closed',
+            function (callback)
+            {
+                var expectedDataList = [42, 'foo', { bar: 'baz' }];
+                var inStream = createEarlyCloseDataStreamSync(expectedDataList);
+
+                var stream = syncReadable(createResolution)(inStream);
+
+                var actualDataList = [];
+                var ended = false;
+                stream.on
+                (
+                    'data',
+                    function (data)
+                    {
+                        actualDataList.push(data);
+                        // Like a destination stream that applies back pressure, pause on the last
+                        // chunk and resume only after the input stream has closed.
+                        if (actualDataList.length === expectedDataList.length)
+                        {
+                            stream.pause();
+                            inStream.on
+                            (
+                                'close',
+                                function ()
+                                {
+                                    setImmediate
+                                    (
+                                        function ()
+                                        {
+                                            stream.resume();
+                                        }
+                                    );
+                                }
+                            );
+                        }
+                    }
+                );
+                stream.on
+                (
+                    'end',
+                    function ()
+                    {
+                        assertDataList(actualDataList, expectedDataList);
+                        ended = true;
+                    }
+                );
+                stream.on
+                (
+                    'close',
+                    function ()
+                    {
+                        assert(ended, 'closed before end');
+                        callback();
+                    }
+                );
+            }
+        );
+
+        it
+        (
+            'emits an end event after an empty input stream has closed',
+            function (callback)
+            {
+                var inStream = createEarlyCloseDataStreamSync([]);
+
+                var stream = syncReadable(createResolution)(inStream);
+
+                inStream.on
+                (
+                    'close',
+                    function ()
+                    {
+                        setImmediate
+                        (
+                            function ()
+                            {
+                                readDataList(stream, [], callback);
                             }
                         );
                     }
